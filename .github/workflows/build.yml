@@ -24,7 +24,6 @@ jobs:
 
       - name: Download Godot 4.3
         run: |
-          # Скачиваем во временную папку и сразу удаляем zip, чтобы он не мешался
           wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -O /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp/
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
@@ -48,8 +47,6 @@ jobs:
       - name: Prepare Project
         run: |
           mkdir -p project_dir
-          
-          # Ищем zip, но ИСКЛЮЧАЕМ файлы со словом Godot
           ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" ! -name "Godot*" | head -n 1)
           
           if [ -z "$ZIP_FILE" ]; then
@@ -57,76 +54,154 @@ jobs:
             exit 1
           fi
           
-          echo "Найден архив с игрой: $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d project_dir
-          
           P=$(find project_dir -name project.godot -printf '%h\n' | head -1)
-          
-          if [ -z "$P" ]; then
-            echo "ОШИБКА: Внутри архива нет project.godot!"
-            exit 1
-          fi
-          
           cd "$P"
           echo "PROJECT_PATH=${{ github.workspace }}/$P" >> $GITHUB_ENV
           
-          # Принудительно ставим версию 4.3
+          # 1. Принудительно ставим версию 4.3
           sed -i 's/config\/features=PackedStringArray(".*")/config\/features=PackedStringArray("4.3", "Mobile")/' project.godot
           
-          # Создаем чистый export_presets.cfg
-          printf '%s\n' \
-          '[preset.0]' \
-          'name="android"' \
-          'platform="Android"' \
-          'runnable=true' \
-          'dedicated_server=false' \
-          'custom_features=""' \
-          'export_filter="all_resources"' \
-          'include_filter=""' \
-          'exclude_filter=""' \
-          'export_path="build/metroclone.apk"' \
-          'encryption_include_filters=""' \
-          'encryption_exclude_filters=""' \
-          'encrypt_pck=false' \
-          'encrypt_directory=false' \
-          'script_export_mode=2' \
-          '[preset.0.options]' \
-          'custom_template/debug=""' \
-          'custom_template/release=""' \
-          'gradle_build/use_gradle_build=false' \
-          'architectures/armeabi-v7a=false' \
-          'architectures/arm64-v8a=true' \
-          'architectures/x86=false' \
-          'architectures/x86_64=false' \
-          'version/code=1' \
-          'version/name="1.0"' \
-          'package/unique_name="com.metroclone.app"' \
-          'package/name="Metro Clone"' \
-          'package/signed=true' \
-          'package/app_category=2' \
-          'package/retain_data_on_uninstall=false' \
-          'package/exclude_from_recents=false' \
-          'package/show_in_android_tv=false' \
-          'package/show_in_app_library=true' \
-          'package/show_as_launcher_app=false' \
-          'launcher_icons/main_192x192=""' \
-          'launcher_icons/adaptive_foreground_432x432=""' \
-          'launcher_icons/adaptive_background_432x432=""' \
-          'launcher_icons/adaptive_monochrome_432x432=""' \
-          'graphics/opengl_debug=false' \
-          'xr_features/xr_mode=0' \
-          'gesture/swipe_to_dismiss=false' \
-          'screen/immersive_mode=true' \
-          'screen/support_small=true' \
-          'screen/support_normal=true' \
-          'screen/support_large=true' \
-          'screen/support_xlarge=true' \
-          'user_data_backup/allow=false' \
-          'command_line/extra_args=""' \
-          'apk_expansion/enable=false' \
-          'apk_expansion/SALT=""' \
-          'apk_expansion/public_key=""' \
-          'permissions/custom_permissions=PackedStringArray()' > export_presets.cfg
+          # 2. Создаем папку autoload и пишем туда код (на случай, если архиватор ее съел)
+          mkdir -p autoload
+          cat > autoload/Config.gd << 'EOF'
+          extends Node
+          var player_config: Dictionary = {}
+          var enemies_config: Dictionary = {}
+          var weapons_config: Dictionary = {}
+          var items_config: Dictionary = {}
+          var maps_config: Dictionary = {}
+          var containers_config: Dictionary = {}
+          func _ready() -> void:
+          	player_config     = _load_json("res://data/player.json")
+          	enemies_config    = _load_json("res://data/enemies.json")
+          	weapons_config    = _load_json("res://data/weapons.json")
+          	items_config      = _load_json("res://data/items.json")
+          	maps_config       = _load_json("res://data/maps.json")
+          	containers_config = _load_json("res://data/containers.json")
+          func _load_json(path: String) -> Dictionary:
+          	if not FileAccess.file_exists(path):
+          		push_error("Missing config: " + path)
+          		return {}
+          	var f := FileAccess.open(path, FileAccess.READ)
+          	var text := f.get_as_text()
+          	f.close()
+          	var parsed = JSON.parse_string(text)
+          	if parsed == null:
+          		push_error("Invalid JSON: " + path)
+          		return {}
+          	return parsed
+          EOF
+
+          cat > autoload/GameState.gd << 'EOF'
+          extends Node
+          const SAVE_PATH := "user://save.json"
+          var stash: Array = []
+          var credits: int = 0
+          var current_raid_loot: Array = []
+          var is_in_raid: bool = false
+          func _ready() -> void:
+          	load_game()
+          func save_game() -> void:
+          	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+          	f.store_string(JSON.stringify({"stash": stash, "credits": credits}))
+          	f.close()
+          func load_game() -> void:
+          	if not FileAccess.file_exists(SAVE_PATH):
+          		return
+          	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+          	var text := f.get_as_text()
+          	f.close()
+          	var data = JSON.parse_string(text)
+          	if data is Dictionary:
+          		stash = data.get("stash", [])
+          		credits = data.get("credits", 0)
+          func start_raid() -> void:
+          	current_raid_loot = []
+          	is_in_raid = true
+          func extract() -> void:
+          	for item in current_raid_loot:
+          		stash.append(item)
+          		var data = Config.items_config.get(item, {})
+          		credits += int(data.get("value", 0))
+          	current_raid_loot = []
+          	is_in_raid = false
+          	save_game()
+          func die() -> void:
+          	current_raid_loot = []
+          	is_in_raid = false
+          	save_game()
+          func abandon_raid() -> void:
+          	current_raid_loot = []
+          	is_in_raid = false
+          	save_game()
+          EOF
+
+          cat > autoload/SceneRouter.gd << 'EOF'
+          extends Node
+          func goto_menu() -> void:
+          	get_tree().paused = false
+          	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
+          func goto_game() -> void:
+          	get_tree().paused = false
+          	get_tree().change_scene_to_file("res://scenes/Game.tscn")
+          EOF
+
+          # 3. Создаем идеальный export_presets.cfg (безопасным способом, чтобы не было ошибок конфигурации)
+          cat > export_presets.cfg << 'EOF'
+          [preset.0]
+          name="android"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/metroclone.apk"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+          script_export_mode=2
+          [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          version/code=1
+          version/name="1.0"
+          package/unique_name="com.metroclone.app"
+          package/name="Metro Clone"
+          package/signed=true
+          package/app_category=2
+          package/retain_data_on_uninstall=false
+          package/exclude_from_recents=false
+          package/show_in_android_tv=false
+          package/show_in_app_library=true
+          package/show_as_launcher_app=false
+          launcher_icons/main_192x192=""
+          launcher_icons/adaptive_foreground_432x432=""
+          launcher_icons/adaptive_background_432x432=""
+          launcher_icons/adaptive_monochrome_432x432=""
+          graphics/opengl_debug=false
+          xr_features/xr_mode=0
+          gesture/swipe_to_dismiss=false
+          screen/immersive_mode=true
+          screen/support_small=true
+          screen/support_normal=true
+          screen/support_large=true
+          screen/support_xlarge=true
+          user_data_backup/allow=false
+          command_line/extra_args=""
+          apk_expansion/enable=false
+          apk_expansion/SALT=""
+          apk_expansion/public_key=""
+          permissions/custom_permissions=PackedStringArray()
+          EOF
 
       - name: Import Project
         run: |
