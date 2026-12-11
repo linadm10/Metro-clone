@@ -47,8 +47,24 @@ jobs:
       - name: Prepare Project
         run: |
           mkdir -p project_dir
-          unzip -q *.zip -d project_dir
+          
+          # Ищем любой zip-файл
+          ZIP_FILE=$(find . -name "*.zip" | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ОШИБКА: В репозитории нет ZIP-файла. Загрузи архив!"
+            exit 1
+          fi
+          
+          echo "Найден архив: $ZIP_FILE"
+          unzip -q "$ZIP_FILE" -d project_dir
+          
+          # Ищем project.godot
           P=$(find project_dir -name project.godot -printf '%h\n' | head -1)
+          if [ -z "$P" ]; then
+            echo "ОШИБКА: В архиве нет project.godot. Проверь архив!"
+            exit 1
+          fi
+          
           cd "$P"
           echo "PROJECT_PATH=${{ github.workspace }}/$P" >> $GITHUB_ENV
           
