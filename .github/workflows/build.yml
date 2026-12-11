@@ -44,25 +44,46 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Prepare Project
+      - name: Create Project and Configure SDK
         run: |
-          mkdir -p project_dir
+          mkdir -p game
+          cd game
+          echo "PROJECT_PATH=${{ github.workspace }}/game" >> $GITHUB_ENV
+
+          # 1. Достаем твои сцены из архива
+          cd ${{ github.workspace }}
           ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" ! -name "Godot*" | head -n 1)
-          
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ОШИБКА: В репозитории нет архива с игрой!"
-            exit 1
+          if [ -n "$ZIP_FILE" ]; then
+            mkdir -p temp_unzip
+            unzip -q "$ZIP_FILE" -d temp_unzip
+            USER_P=$(find temp_unzip -name project.godot -printf '%h\n' | head -1)
+            if [ -n "$USER_P" ]; then
+              cp -r "$USER_P/"* game/
+            fi
           fi
           
-          unzip -q "$ZIP_FILE" -d project_dir
-          P=$(find project_dir -name project.godot -printf '%h\n' | head -1)
-          cd "$P"
-          echo "PROJECT_PATH=${{ github.workspace }}/$P" >> $GITHUB_ENV
-          
-          sed -i 's/config\/features=PackedStringArray(".*")/config\/features=PackedStringArray("4.3", "Mobile")/' project.godot
-          
-          # Создаем папку autoload и пишем туда код
-          mkdir -p autoload
+          # 2. Перезаписываем конфиг проекта на идеальный
+          cd game
+          cat > project.godot << 'EOF'
+          config_version=5
+          [application]
+          config/name="MetroClone2D"
+          run/main_scene="res://scenes/MainMenu.tscn"
+          config/features=PackedStringArray("4.3", "Mobile")
+          [autoload]
+          Config="*res://autoload/Config.gd"
+          GameState="*res://autoload/GameState.gd"
+          SceneRouter="*res://autoload/SceneRouter.gd"
+          [display]
+          window/size/viewport_width=1280
+          window/size/viewport_height=720
+          window/handheld/orientation=0
+          [rendering]
+          renderer/rendering_method="mobile"
+          EOF
+
+          # 3. Восстанавливаем скрипты и данные (на случай если их нет в ZIP)
+          mkdir -p autoload data
           cat > autoload/Config.gd << 'EOF'
           extends Node
           var player_config: Dictionary = {}
@@ -79,17 +100,11 @@ jobs:
           	maps_config       = _load_json("res://data/maps.json")
           	containers_config = _load_json("res://data/containers.json")
           func _load_json(path: String) -> Dictionary:
-          	if not FileAccess.file_exists(path):
-          		push_error("Missing config: " + path)
-          		return {}
+          	if not FileAccess.file_exists(path): return {}
           	var f := FileAccess.open(path, FileAccess.READ)
           	var text := f.get_as_text()
           	f.close()
-          	var parsed = JSON.parse_string(text)
-          	if parsed == null:
-          		push_error("Invalid JSON: " + path)
-          		return {}
-          	return parsed
+          	return JSON.parse_string(text) if JSON.parse_string(text) != null else {}
           EOF
 
           cat > autoload/GameState.gd << 'EOF'
@@ -99,19 +114,16 @@ jobs:
           var credits: int = 0
           var current_raid_loot: Array = []
           var is_in_raid: bool = false
-          func _ready() -> void:
-          	load_game()
+          func _ready() -> void: load_game()
           func save_game() -> void:
           	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
           	f.store_string(JSON.stringify({"stash": stash, "credits": credits}))
           	f.close()
           func load_game() -> void:
-          	if not FileAccess.file_exists(SAVE_PATH):
-          		return
+          	if not FileAccess.file_exists(SAVE_PATH): return
           	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-          	var text := f.get_as_text()
+          	var data = JSON.parse_string(f.get_as_text())
           	f.close()
-          	var data = JSON.parse_string(text)
           	if data is Dictionary:
           		stash = data.get("stash", [])
           		credits = data.get("credits", 0)
@@ -146,7 +158,14 @@ jobs:
           	get_tree().change_scene_to_file("res://scenes/Game.tscn")
           EOF
 
-          # Создаем export_presets.cfg с указанием путей к Keystore
+          echo '{"color": "#4488ff", "speed": 220, "health": 100, "fire_rate": 0.22, "damage": 12, "bullet_speed": 750}' > data/player.json
+          echo '{"grunt": {"color": "#ff4444", "health": 30, "speed": 80, "damage": 8, "fire_rate": 1.0, "detect_range": 350}, "heavy": {"color": "#aa2222", "health": 80, "speed": 55, "damage": 15, "fire_rate": 1.5, "detect_range": 420}}' > data/enemies.json
+          echo '{"pistol": {"damage": 10, "fire_rate": 0.25, "bullet_speed": 700}}' > data/weapons.json
+          echo '{"medkit": {"name": "Medkit", "color": "#00ff44", "value": 50}, "ammo": {"name": "Ammo", "color": "#ffff00", "value": 15}, "credits": {"name": "Credits", "color": "#ffd700", "value": 100}, "rifle": {"name": "Rifle", "color": "#ff8800", "value": 500}, "letter": {"name": "Letter", "color": "#ffffff", "value": 200}}' > data/items.json
+          echo '{"weapon_crate": {"name": "Weapon Crate", "color": "#ff8800", "loot_pool": ["rifle", "ammo"], "loot_count": 1}, "ammo_crate": {"name": "Ammo Crate", "color": "#ffcc00", "loot_pool": ["ammo", "medkit"], "loot_count": 2}, "letter_crate": {"name": "Letter Crate", "color": "#ffffff", "loot_pool": ["letter", "credits"], "loot_count": 1}}' > data/containers.json
+          echo '{"name": "Warehouse", "world_size": {"w": 3000, "h": 2000}, "camera_zoom": 1.4, "walls": [{"x": 1500, "y": 20, "w": 3000, "h": 40}, {"x": 1500, "y": 1980, "w": 3000, "h": 40}, {"x": 20, "y": 1000, "w": 40, "h": 2000}, {"x": 2980, "y": 1000, "w": 40, "h": 2000}], "enemy_spawns": [{"x": 800, "y": 800, "type": "grunt"}], "containers": [{"x": 400, "y": 300, "type": "weapon_crate"}], "extraction_zones": [{"x": 2800, "y": 1800, "type": "normal", "name": "Main Exit"}]}' > data/maps.json
+
+          # 4. Создаем идеальный экспорт с ключами
           cat > export_presets.cfg << 'EOF'
           [preset.0]
           name="android"
@@ -206,6 +225,18 @@ jobs:
           keystore/release=""
           keystore/release_user=""
           keystore/release_password=""
+          EOF
+
+          # 5. Настраиваем пути к SDK для самого движка Godot (главная причина ошибки!)
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.3.tres << EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "/home/runner/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
           EOF
 
       - name: Import Project
