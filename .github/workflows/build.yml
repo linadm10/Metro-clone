@@ -18,13 +18,15 @@ jobs:
           mkdir project
           unzip -q *.zip -d project
           P=$(find project -name project.godot -printf '%h\n' | head -1)
-          echo "PROJECT_PATH=$P" >> $GITHUB_ENV
-          cd "$P"
+          # Сохраняем АБСОЛЮТНЫЙ путь до папки с игрой
+          echo "PROJECT_PATH=${{ github.workspace }}/$P" >> $GITHUB_ENV
+          
+          cd "${{ github.workspace }}/$P"
           
           # Принудительно ставим версию 4.3
           sed -i 's/config\/features=PackedStringArray("4\.[0-9.]*", "Mobile")/config\/features=PackedStringArray("4.3", "Mobile")/' project.godot
           
-          # Создаем идеальный файл экспорта с нуля, чтобы убрать ошибки Min SDK
+          # Создаем идеальный файл экспорта
           cat > export_presets.cfg << 'EOF'
           [preset.0]
           name="android"
@@ -95,6 +97,8 @@ jobs:
           unzip -q Godot_v4.3-stable_linux.x86_64.zip
           chmod +x Godot_v4.3-stable_linux.x86_64
           mv Godot_v4.3-stable_linux.x86_64 godot
+          # Делаем так, чтобы движок был доступен по абсолютному пути
+          echo "GODOT_PATH=${{ github.workspace }}/godot" >> $GITHUB_ENV
 
       - name: Download Export Templates
         run: |
@@ -114,13 +118,13 @@ jobs:
       - name: Import Project
         run: |
           cd "$PROJECT_PATH"
-          ../../godot --headless --import || true
+          $GODOT_PATH --headless --import || true
 
       - name: Export APK
         run: |
           cd "$PROJECT_PATH"
-          mkdir -p ../../build
-          ../../godot --headless --export-debug "android" ../../build/metroclone.apk
+          mkdir -p ${{ github.workspace }}/build
+          $GODOT_PATH --headless --export-debug "android" ${{ github.workspace }}/build/metroclone.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
