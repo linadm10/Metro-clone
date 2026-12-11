@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repo
@@ -19,8 +20,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # ШАГ С ANDROID SDK УДАЛЕН, ОН УЖЕ ЕСТЬ НА СЕРВЕРЕ
 
       - name: Prepare Project
         run: |
