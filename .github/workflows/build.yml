@@ -50,7 +50,6 @@ jobs:
           cd game
           echo "PROJECT_PATH=${{ github.workspace }}/game" >> $GITHUB_ENV
           
-          # 1. Достаем твои сцены из архива
           cd ${{ github.workspace }}
           ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" ! -name "Godot*" | head -n 1)
           if [ -n "$ZIP_FILE" ]; then
@@ -65,7 +64,6 @@ jobs:
           cd game
           mkdir -p autoload data build
 
-          # 2. Генерируем правильные файлы
           cat > project.godot << 'EOF'
           config_version=5
           [application]
@@ -84,12 +82,12 @@ jobs:
           renderer/rendering_method="mobile"
           EOF
 
-          # ВОТ ТУТ БЫЛА ПРОБЛЕМА! Добавлены все настройки Gradle
           cat > export_presets.cfg << 'EOF'
           [preset.0]
           name="android"
           platform="Android"
           runnable=true
+          advanced_options=false
           dedicated_server=false
           custom_features=""
           export_filter="all_resources"
@@ -152,17 +150,7 @@ jobs:
           keystore/release_password=""
           EOF
 
-          mkdir -p ~/.config/godot
-          cat > ~/.config/godot/editor_settings-4.3.tres << EOF
-          [gd_resource type="EditorSettings" format=3]
-          [resource]
-          export/android/android_sdk_path = "$ANDROID_HOME"
-          export/android/java_sdk_path = "$JAVA_HOME"
-          export/android/debug_keystore = "/home/runner/.android/debug.keystore"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_pass = "android"
-          EOF
-
+          # Скрипты
           echo 'extends Node' > autoload/Config.gd
           echo 'var player_config: Dictionary = {}' >> autoload/Config.gd
           echo 'var enemies_config: Dictionary = {}' >> autoload/Config.gd
@@ -238,8 +226,18 @@ jobs:
           echo '{"weapon_crate": {"name": "Weapon Crate", "color": "#ff8800", "loot_pool": ["rifle", "ammo"], "loot_count": 1}, "ammo_crate": {"name": "Ammo Crate", "color": "#ffcc00", "loot_pool": ["ammo", "medkit"], "loot_count": 2}, "letter_crate": {"name": "Letter Crate", "color": "#ffffff", "loot_pool": ["letter", "credits"], "loot_count": 1}}' > data/containers.json
           echo '{"name": "Warehouse", "world_size": {"w": 3000, "h": 2000}, "camera_zoom": 1.4, "walls": [{"x": 1500, "y": 20, "w": 3000, "h": 40}, {"x": 1500, "y": 1980, "w": 3000, "h": 40}, {"x": 20, "y": 1000, "w": 40, "h": 2000}, {"x": 2980, "y": 1000, "w": 40, "h": 2000}], "enemy_spawns": [{"x": 800, "y": 800, "type": "grunt"}], "containers": [{"x": 400, "y": 300, "type": "weapon_crate"}], "extraction_zones": [{"x": 2800, "y": 1800, "type": "normal", "name": "Main Exit"}]}' > data/maps.json
 
+          sed -i 's/^[ \t]*//' project.godot
+          sed -i 's/^[ \t]*//' export_presets.cfg
+
       - name: Import Project
         run: |
+          # Инициализируем Godot, чтобы он создал файл editor_settings-4.3.tres
+          ${{ github.workspace }}/godot --headless --editor --quit || true
+          
+          # Внедряем пути SDK и Keystore прямо в настройки редактора
+          mkdir -p ~/.config/godot
+          sed -i "/\[resource\]/a export/android/android_sdk_path = \"$ANDROID_HOME\"\nexport/android/java_sdk_path = \"$JAVA_HOME\"\nexport/android/debug_keystore = \"/home/runner/.android/debug.keystore\"\nexport/android/debug_keystore_user = \"androiddebugkey\"\nexport/android/debug_keystore_pass = \"android\"" ~/.config/godot/editor_settings-4.3.tres
+          
           ${{ github.workspace }}/godot --headless --path "$PROJECT_PATH" --import || true
 
       - name: Export APK
