@@ -53,10 +53,14 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Import Project
+        run: |
+          ./godot --headless --path "$PROJECT_PATH" --import
+
       - name: Export APK
         run: |
           mkdir -p build
-          ./godot --headless --path "$PROJECT_PATH" --export-debug "Android" build/metroclone.apk
+          ./godot --headless --path "$PROJECT_PATH" --export-debug "android" build/metroclone.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
