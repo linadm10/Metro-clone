@@ -24,10 +24,11 @@ jobs:
 
       - name: Download Godot 4.3
         run: |
-          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
-          unzip -q Godot_v4.3-stable_linux.x86_64.zip
-          chmod +x Godot_v4.3-stable_linux.x86_64
-          mv Godot_v4.3-stable_linux.x86_64 godot
+          # Скачиваем во временную папку и сразу удаляем zip, чтобы он не мешался
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -O /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          mv /tmp/Godot_v4.3-stable_linux.x86_64 godot
 
       - name: Download Export Templates
         run: |
@@ -48,18 +49,17 @@ jobs:
         run: |
           mkdir -p project_dir
           
-          # Автоматически ищем первый попавшийся zip-файл в репозитории
-          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+          # Ищем zip, но ИСКЛЮЧАЕМ файлы со словом Godot
+          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" ! -name "Godot*" | head -n 1)
           
           if [ -z "$ZIP_FILE" ]; then
-            echo "ОШИБКА: В репозитории нет ZIP-файла!"
+            echo "ОШИБКА: В репозитории нет архива с игрой!"
             exit 1
           fi
           
-          echo "Найден архив: $ZIP_FILE"
+          echo "Найден архив с игрой: $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d project_dir
           
-          # Ищем project.godot на любой глубине вложенности
           P=$(find project_dir -name project.godot -printf '%h\n' | head -1)
           
           if [ -z "$P" ]; then
@@ -73,7 +73,7 @@ jobs:
           # Принудительно ставим версию 4.3
           sed -i 's/config\/features=PackedStringArray(".*")/config\/features=PackedStringArray("4.3", "Mobile")/' project.godot
           
-          # Создаем чистый export_presets.cfg без ошибок SDK
+          # Создаем чистый export_presets.cfg
           printf '%s\n' \
           '[preset.0]' \
           'name="android"' \
