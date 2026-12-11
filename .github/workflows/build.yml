@@ -44,7 +44,7 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Create Project and Fix Configs
+      - name: Prepare Project
         run: |
           mkdir -p game
           cd game
@@ -150,7 +150,6 @@ jobs:
           keystore/release_password=""
           EOF
 
-          # Скрипты
           echo 'extends Node' > autoload/Config.gd
           echo 'var player_config: Dictionary = {}' >> autoload/Config.gd
           echo 'var enemies_config: Dictionary = {}' >> autoload/Config.gd
@@ -229,15 +228,26 @@ jobs:
           sed -i 's/^[ \t]*//' project.godot
           sed -i 's/^[ \t]*//' export_presets.cfg
 
+          # Создаем скрипт, который заставит Godot сохранить настройки
+          cat > editor_settings.gd << 'EOF'
+          extends SceneTree
+          func _init():
+              var settings = EditorSettings.new()
+              settings.set("export/android/android_sdk_path", OS.get_environment("ANDROID_HOME"))
+              settings.set("export/android/java_sdk_path", OS.get_environment("JAVA_HOME"))
+              settings.set("export/android/debug_keystore", "/home/runner/.android/debug.keystore")
+              settings.set("export/android/debug_keystore_user", "androiddebugkey")
+              settings.set("export/android/debug_keystore_pass", "android")
+              settings.save()
+              quit()
+          EOF
+
       - name: Import Project
         run: |
-          # Инициализируем Godot, чтобы он создал файл editor_settings-4.3.tres
-          ${{ github.workspace }}/godot --headless --editor --quit || true
+          # Принудительно сохраняем настройки через встроенный скрипт Godot
+          ${{ github.workspace }}/godot --headless --path "$PROJECT_PATH" --script editor_settings.gd
           
-          # Внедряем пути SDK и Keystore прямо в настройки редактора
-          mkdir -p ~/.config/godot
-          sed -i "/\[resource\]/a export/android/android_sdk_path = \"$ANDROID_HOME\"\nexport/android/java_sdk_path = \"$JAVA_HOME\"\nexport/android/debug_keystore = \"/home/runner/.android/debug.keystore\"\nexport/android/debug_keystore_user = \"androiddebugkey\"\nexport/android/debug_keystore_pass = \"android\"" ~/.config/godot/editor_settings-4.3.tres
-          
+          # Импортируем проект
           ${{ github.workspace }}/godot --headless --path "$PROJECT_PATH" --import || true
 
       - name: Export APK
