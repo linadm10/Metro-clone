@@ -11,7 +11,7 @@ jobs:
 
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -20,242 +20,120 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare Project
+        run: |
+          unzip -q *.zip -d temp_dir
+          P=$(find temp_dir -name project.godot -printf '%h\n' | head -1)
+          mv "$P"/* .
+          rm -rf temp_dir
+          
+          sed -i 's/config\/features=PackedStringArray(".*")/config\/features=PackedStringArray("4.3", "Mobile")/' project.godot
+
+          mkdir -p ~/.android
+          keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+          mkdir -p ~/.config/godot
+          printf '%s\n' \
+          '[gd_resource type="EditorSettings" format=3]' \
+          '' \
+          '[resource]' \
+          "export/android/android_sdk_path = \"$ANDROID_HOME\"" \
+          "export/android/java_sdk_path = \"$JAVA_HOME\"" \
+          'export/android/debug_keystore = "/home/runner/.android/debug.keystore"' \
+          'export/android/debug_keystore_user = "androiddebugkey"' \
+          'export/android/debug_keystore_pass = "android"' > ~/.config/godot/editor_settings-4.3.tres
+
+          printf '%s\n' \
+          '[preset.0]' \
+          'name="android"' \
+          'platform="Android"' \
+          'runnable=true' \
+          'dedicated_server=false' \
+          'custom_features=""' \
+          'export_filter="all_resources"' \
+          'include_filter=""' \
+          'exclude_filter=""' \
+          'export_path="build/metroclone.apk"' \
+          'encryption_include_filters=""' \
+          'encryption_exclude_filters=""' \
+          'encrypt_pck=false' \
+          'encrypt_directory=false' \
+          'script_export_mode=2' \
+          '[preset.0.options]' \
+          'custom_template/debug=""' \
+          'custom_template/release=""' \
+          'gradle_build/use_gradle_build=false' \
+          'gradle_build/gradle_build_directory=""' \
+          'gradle_build/android_source_template=""' \
+          'gradle_build/compress_native_libraries=false' \
+          'gradle_build/export_format=0' \
+          'gradle_build/min_sdk=""' \
+          'gradle_build/target_sdk=""' \
+          'architectures/armeabi-v7a=false' \
+          'architectures/arm64-v8a=true' \
+          'architectures/x86=false' \
+          'architectures/x86_64=false' \
+          'version/code=1' \
+          'version/name="1.0"' \
+          'package/unique_name="com.metroclone.app"' \
+          'package/name="Metro Clone"' \
+          'package/signed=true' \
+          'package/app_category=2' \
+          'package/retain_data_on_uninstall=false' \
+          'package/exclude_from_recents=false' \
+          'package/show_in_android_tv=false' \
+          'package/show_in_app_library=true' \
+          'package/show_as_launcher_app=false' \
+          'launcher_icons/main_192x192=""' \
+          'launcher_icons/adaptive_foreground_432x432=""' \
+          'launcher_icons/adaptive_background_432x432=""' \
+          'launcher_icons/adaptive_monochrome_432x432=""' \
+          'graphics/opengl_debug=false' \
+          'xr_features/xr_mode=0' \
+          'gesture/swipe_to_dismiss=false' \
+          'screen/immersive_mode=true' \
+          'screen/support_small=true' \
+          'screen/support_normal=true' \
+          'screen/support_large=true' \
+          'screen/support_xlarge=true' \
+          'user_data_backup/allow=false' \
+          'command_line/extra_args=""' \
+          'apk_expansion/enable=false' \
+          'apk_expansion/SALT=""' \
+          'apk_expansion/public_key=""' \
+          'permissions/custom_permissions=PackedStringArray()' \
+          'keystore/debug="/home/runner/.android/debug.keystore"' \
+          'keystore/debug_user="androiddebugkey"' \
+          'keystore/debug_password="android"' \
+          'keystore/release=""' \
+          'keystore/release_user=""' \
+          'keystore/release_password=""' > export_presets.cfg
 
       - name: Download Godot 4.3
         run: |
-          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -O /tmp/godot.zip
-          unzip -q /tmp/godot.zip -d /tmp/
-          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
-          mv /tmp/Godot_v4.3-stable_linux.x86_64 godot
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          mv Godot_v4.3-stable_linux.x86_64 godot
 
-      - name: Download Export Templates
+      - name: Download Templates
         run: |
           wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
           mkdir -p ~/.local/share/godot/export_templates/4.3.stable
           unzip -q Godot_v4.3-stable_export_templates.tpz -d /tmp/templates
           mv /tmp/templates/templates/* ~/.local/share/godot/export_templates/4.3.stable/
 
-      - name: Setup debug keystore
+      - name: Import and Export
         run: |
-          mkdir -p ~/.android
-          keytool -genkey -v -keystore ~/.android/debug.keystore \
-            -storepass android -alias androiddebugkey -keypass android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-
-      - name: Prepare Project
-        run: |
-          mkdir -p game
-          cd game
-          echo "PROJECT_PATH=${{ github.workspace }}/game" >> $GITHUB_ENV
+          ./godot --headless --path . --import
           
-          cd ${{ github.workspace }}
-          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" ! -name "Godot*" | head -n 1)
-          if [ -n "$ZIP_FILE" ]; then
-            mkdir -p temp_unzip
-            unzip -q "$ZIP_FILE" -d temp_unzip
-            USER_P=$(find temp_unzip -name project.godot -printf '%h\n' | head -1)
-            if [ -n "$USER_P" ]; then
-              cp -r "$USER_P/"* game/
-            fi
-          fi
-
-          cd game
-          mkdir -p autoload data build
-
-          cat > project.godot << 'EOF'
-          config_version=5
-          [application]
-          config/name="MetroClone2D"
-          run/main_scene="res://scenes/MainMenu.tscn"
-          config/features=PackedStringArray("4.3", "Mobile")
-          [autoload]
-          Config="*res://autoload/Config.gd"
-          GameState="*res://autoload/GameState.gd"
-          SceneRouter="*res://autoload/SceneRouter.gd"
-          [display]
-          window/size/viewport_width=1280
-          window/size/viewport_height=720
-          window/handheld/orientation=0
-          [rendering]
-          renderer/rendering_method="mobile"
-          EOF
-
-          cat > export_presets.cfg << 'EOF'
-          [preset.0]
-          name="android"
-          platform="Android"
-          runnable=true
-          advanced_options=false
-          dedicated_server=false
-          custom_features=""
-          export_filter="all_resources"
-          include_filter=""
-          exclude_filter=""
-          export_path="build/metroclone.apk"
-          encryption_include_filters=""
-          encryption_exclude_filters=""
-          encrypt_pck=false
-          encrypt_directory=false
-          script_export_mode=2
-          [preset.0.options]
-          custom_template/debug=""
-          custom_template/release=""
-          gradle_build/use_gradle_build=false
-          gradle_build/gradle_build_directory=""
-          gradle_build/android_source_template=""
-          gradle_build/compress_native_libraries=false
-          gradle_build/export_format=0
-          gradle_build/min_sdk=""
-          gradle_build/target_sdk=""
-          architectures/armeabi-v7a=false
-          architectures/arm64-v8a=true
-          architectures/x86=false
-          architectures/x86_64=false
-          version/code=1
-          version/name="1.0"
-          package/unique_name="com.metroclone.app"
-          package/name="Metro Clone"
-          package/signed=true
-          package/app_category=2
-          package/retain_data_on_uninstall=false
-          package/exclude_from_recents=false
-          package/show_in_android_tv=false
-          package/show_in_app_library=true
-          package/show_as_launcher_app=false
-          launcher_icons/main_192x192=""
-          launcher_icons/adaptive_foreground_432x432=""
-          launcher_icons/adaptive_background_432x432=""
-          launcher_icons/adaptive_monochrome_432x432=""
-          graphics/opengl_debug=false
-          xr_features/xr_mode=0
-          gesture/swipe_to_dismiss=false
-          screen/immersive_mode=true
-          screen/support_small=true
-          screen/support_normal=true
-          screen/support_large=true
-          screen/support_xlarge=true
-          user_data_backup/allow=false
-          command_line/extra_args=""
-          apk_expansion/enable=false
-          apk_expansion/SALT=""
-          apk_expansion/public_key=""
-          permissions/custom_permissions=PackedStringArray()
-          keystore/debug="/home/runner/.android/debug.keystore"
-          keystore/debug_user="androiddebugkey"
-          keystore/debug_password="android"
-          keystore/release=""
-          keystore/release_user=""
-          keystore/release_password=""
-          EOF
-
-          echo 'extends Node' > autoload/Config.gd
-          echo 'var player_config: Dictionary = {}' >> autoload/Config.gd
-          echo 'var enemies_config: Dictionary = {}' >> autoload/Config.gd
-          echo 'var weapons_config: Dictionary = {}' >> autoload/Config.gd
-          echo 'var items_config: Dictionary = {}' >> autoload/Config.gd
-          echo 'var maps_config: Dictionary = {}' >> autoload/Config.gd
-          echo 'var containers_config: Dictionary = {}' >> autoload/Config.gd
-          echo 'func _ready() -> void:' >> autoload/Config.gd
-          echo '	player_config     = _load_json("res://data/player.json")' >> autoload/Config.gd
-          echo '	enemies_config    = _load_json("res://data/enemies.json")' >> autoload/Config.gd
-          echo '	weapons_config    = _load_json("res://data/weapons.json")' >> autoload/Config.gd
-          echo '	items_config      = _load_json("res://data/items.json")' >> autoload/Config.gd
-          echo '	maps_config       = _load_json("res://data/maps.json")' >> autoload/Config.gd
-          echo '	containers_config = _load_json("res://data/containers.json")' >> autoload/Config.gd
-          echo 'func _load_json(path: String) -> Dictionary:' >> autoload/Config.gd
-          echo '	if not FileAccess.file_exists(path): return {}' >> autoload/Config.gd
-          echo '	var f := FileAccess.open(path, FileAccess.READ)' >> autoload/Config.gd
-          echo '	var text := f.get_as_text()' >> autoload/Config.gd
-          echo '	f.close()' >> autoload/Config.gd
-          echo '	return JSON.parse_string(text) if JSON.parse_string(text) != null else {}' >> autoload/Config.gd
-
-          echo 'extends Node' > autoload/GameState.gd
-          echo 'const SAVE_PATH := "user://save.json"' >> autoload/GameState.gd
-          echo 'var stash: Array = []' >> autoload/GameState.gd
-          echo 'var credits: int = 0' >> autoload/GameState.gd
-          echo 'var current_raid_loot: Array = []' >> autoload/GameState.gd
-          echo 'var is_in_raid: bool = false' >> autoload/GameState.gd
-          echo 'func _ready() -> void: load_game()' >> autoload/GameState.gd
-          echo 'func save_game() -> void:' >> autoload/GameState.gd
-          echo '	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)' >> autoload/GameState.gd
-          echo '	f.store_string(JSON.stringify({"stash": stash, "credits": credits}))' >> autoload/GameState.gd
-          echo '	f.close()' >> autoload/GameState.gd
-          echo 'func load_game() -> void:' >> autoload/GameState.gd
-          echo '	if not FileAccess.file_exists(SAVE_PATH): return' >> autoload/GameState.gd
-          echo '	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)' >> autoload/GameState.gd
-          echo '	var data = JSON.parse_string(f.get_as_text())' >> autoload/GameState.gd
-          echo '	f.close()' >> autoload/GameState.gd
-          echo '	if data is Dictionary:' >> autoload/GameState.gd
-          echo '		stash = data.get("stash", [])' >> autoload/GameState.gd
-          echo '		credits = data.get("credits", 0)' >> autoload/GameState.gd
-          echo 'func start_raid() -> void:' >> autoload/GameState.gd
-          echo '	current_raid_loot = []' >> autoload/GameState.gd
-          echo '	is_in_raid = true' >> autoload/GameState.gd
-          echo 'func extract() -> void:' >> autoload/GameState.gd
-          echo '	for item in current_raid_loot:' >> autoload/GameState.gd
-          echo '		stash.append(item)' >> autoload/GameState.gd
-          echo '		var data = Config.items_config.get(item, {})' >> autoload/GameState.gd
-          echo '		credits += int(data.get("value", 0))' >> autoload/GameState.gd
-          echo '	current_raid_loot = []' >> autoload/GameState.gd
-          echo '	is_in_raid = false' >> autoload/GameState.gd
-          echo '	save_game()' >> autoload/GameState.gd
-          echo 'func die() -> void:' >> autoload/GameState.gd
-          echo '	current_raid_loot = []' >> autoload/GameState.gd
-          echo '	is_in_raid = false' >> autoload/GameState.gd
-          echo '	save_game()' >> autoload/GameState.gd
-          echo 'func abandon_raid() -> void:' >> autoload/GameState.gd
-          echo '	current_raid_loot = []' >> autoload/GameState.gd
-          echo '	is_in_raid = false' >> autoload/GameState.gd
-          echo '	save_game()' >> autoload/GameState.gd
-
-          echo 'extends Node' > autoload/SceneRouter.gd
-          echo 'func goto_menu() -> void:' >> autoload/SceneRouter.gd
-          echo '	get_tree().paused = false' >> autoload/SceneRouter.gd
-          echo '	get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")' >> autoload/SceneRouter.gd
-          echo 'func goto_game() -> void:' >> autoload/SceneRouter.gd
-          echo '	get_tree().paused = false' >> autoload/SceneRouter.gd
-          echo '	get_tree().change_scene_to_file("res://scenes/Game.tscn")' >> autoload/SceneRouter.gd
-
-          echo '{"color": "#4488ff", "speed": 220, "health": 100, "fire_rate": 0.22, "damage": 12, "bullet_speed": 750}' > data/player.json
-          echo '{"grunt": {"color": "#ff4444", "health": 30, "speed": 80, "damage": 8, "fire_rate": 1.0, "detect_range": 350}, "heavy": {"color": "#aa2222", "health": 80, "speed": 55, "damage": 15, "fire_rate": 1.5, "detect_range": 420}}' > data/enemies.json
-          echo '{"pistol": {"damage": 10, "fire_rate": 0.25, "bullet_speed": 700}}' > data/weapons.json
-          echo '{"medkit": {"name": "Medkit", "color": "#00ff44", "value": 50}, "ammo": {"name": "Ammo", "color": "#ffff00", "value": 15}, "credits": {"name": "Credits", "color": "#ffd700", "value": 100}, "rifle": {"name": "Rifle", "color": "#ff8800", "value": 500}, "letter": {"name": "Letter", "color": "#ffffff", "value": 200}}' > data/items.json
-          echo '{"weapon_crate": {"name": "Weapon Crate", "color": "#ff8800", "loot_pool": ["rifle", "ammo"], "loot_count": 1}, "ammo_crate": {"name": "Ammo Crate", "color": "#ffcc00", "loot_pool": ["ammo", "medkit"], "loot_count": 2}, "letter_crate": {"name": "Letter Crate", "color": "#ffffff", "loot_pool": ["letter", "credits"], "loot_count": 1}}' > data/containers.json
-          echo '{"name": "Warehouse", "world_size": {"w": 3000, "h": 2000}, "camera_zoom": 1.4, "walls": [{"x": 1500, "y": 20, "w": 3000, "h": 40}, {"x": 1500, "y": 1980, "w": 3000, "h": 40}, {"x": 20, "y": 1000, "w": 40, "h": 2000}, {"x": 2980, "y": 1000, "w": 40, "h": 2000}], "enemy_spawns": [{"x": 800, "y": 800, "type": "grunt"}], "containers": [{"x": 400, "y": 300, "type": "weapon_crate"}], "extraction_zones": [{"x": 2800, "y": 1800, "type": "normal", "name": "Main Exit"}]}' > data/maps.json
-
-          sed -i 's/^[ \t]*//' project.godot
-          sed -i 's/^[ \t]*//' export_presets.cfg
-
-          # Создаем скрипт, который заставит Godot сохранить настройки
-          cat > editor_settings.gd << 'EOF'
-          extends SceneTree
-          func _init():
-              var settings = EditorSettings.new()
-              settings.set("export/android/android_sdk_path", OS.get_environment("ANDROID_HOME"))
-              settings.set("export/android/java_sdk_path", OS.get_environment("JAVA_HOME"))
-              settings.set("export/android/debug_keystore", "/home/runner/.android/debug.keystore")
-              settings.set("export/android/debug_keystore_user", "androiddebugkey")
-              settings.set("export/android/debug_keystore_pass", "android")
-              settings.save()
-              quit()
-          EOF
-
-      - name: Import Project
-        run: |
-          # Принудительно сохраняем настройки через встроенный скрипт Godot
-          ${{ github.workspace }}/godot --headless --path "$PROJECT_PATH" --script editor_settings.gd
-          
-          # Импортируем проект
-          ${{ github.workspace }}/godot --headless --path "$PROJECT_PATH" --import || true
-
-      - name: Export APK
-        run: |
-          ${{ github.workspace }}/godot --headless --path "$PROJECT_PATH" --export-debug "android" "$PROJECT_PATH/build/metroclone.apk"
+          mkdir -p build
+          ./godot --headless --path . --export-debug "android" build/metroclone.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: metroclone-apk
-          path: ${{ github.workspace }}/game/build/metroclone.apk
+          path: build/metroclone.apk
