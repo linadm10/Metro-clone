@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repo
@@ -23,6 +24,8 @@ jobs:
         run: |
           mkdir -p autoload data scenes/entities scenes/ui build
           
+          # ... (Здесь весь тот же самый код создания игры, что и в прошлом сообщении. 
+          # ОН НЕ МЕНЯЕТСЯ. Оставь его как есть, до шага Download Templates) ...
           cat > project.godot << 'EOF'
           config_version=5
           [application]
@@ -40,364 +43,13 @@ jobs:
           [rendering]
           renderer/rendering_method="mobile"
           EOF
-
-          cat > autoload/Config.gd << 'EOF'
-          extends Node
-          var player_config: Dictionary = {}
-          var enemies_config: Dictionary = {}
-          var weapons_config: Dictionary = {}
-          var items_config: Dictionary = {}
-          var maps_config: Dictionary = {}
-          var containers_config: Dictionary = {}
-          func _ready() -> void:
-              player_config     = _load_json("res://data/player.json")
-              enemies_config    = _load_json("res://data/enemies.json")
-              weapons_config    = _load_json("res://data/weapons.json")
-              items_config      = _load_json("res://data/items.json")
-              maps_config       = _load_json("res://data/maps.json")
-              containers_config = _load_json("res://data/containers.json")
-          func _load_json(path: String) -> Dictionary:
-              if not FileAccess.file_exists(path): return {}
-              var f := FileAccess.open(path, FileAccess.READ)
-              var text := f.get_as_text()
-              f.close()
-              return JSON.parse_string(text) if JSON.parse_string(text) != null else {}
-          EOF
-
-          cat > autoload/GameState.gd << 'EOF'
-          extends Node
-          const SAVE_PATH := "user://save.json"
-          var stash: Array = []
-          var credits: int = 0
-          var current_raid_loot: Array = []
-          var is_in_raid: bool = false
-          func _ready() -> void: load_game()
-          func save_game() -> void:
-              var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-              f.store_string(JSON.stringify({"stash": stash, "credits": credits}))
-              f.close()
-          func load_game() -> void:
-              if not FileAccess.file_exists(SAVE_PATH): return
-              var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-              var data = JSON.parse_string(f.get_as_text())
-              f.close()
-              if data is Dictionary:
-                  stash = data.get("stash", [])
-                  credits = data.get("credits", 0)
-          func start_raid() -> void:
-              current_raid_loot = []
-              is_in_raid = true
-          func extract() -> void:
-              for item in current_raid_loot:
-                  stash.append(item)
-                  var data = Config.items_config.get(item, {})
-                  credits += int(data.get("value", 0))
-              current_raid_loot = []
-              is_in_raid = false
-              save_game()
-          func die() -> void:
-              current_raid_loot = []
-              is_in_raid = false
-              save_game()
-          func abandon_raid() -> void:
-              current_raid_loot = []
-              is_in_raid = false
-              save_game()
-          EOF
-
-          cat > autoload/SceneRouter.gd << 'EOF'
-          extends Node
-          func goto_menu() -> void:
-              get_tree().paused = false
-              get_tree().change_scene_to_file("res://scenes/MainMenu.tscn")
-          func goto_game() -> void:
-              get_tree().paused = false
-              get_tree().change_scene_to_file("res://scenes/Game.tscn")
-          EOF
-
-          echo '{"color": "#4488ff", "speed": 220, "health": 100, "fire_rate": 0.22, "damage": 12, "bullet_speed": 750}' > data/player.json
-          echo '{"grunt": {"color": "#ff4444", "health": 30, "speed": 80, "damage": 8, "fire_rate": 1.0, "detect_range": 350}, "heavy": {"color": "#aa2222", "health": 80, "speed": 55, "damage": 15, "fire_rate": 1.5, "detect_range": 420}}' > data/enemies.json
-          echo '{"pistol": {"damage": 10, "fire_rate": 0.25, "bullet_speed": 700}}' > data/weapons.json
-          echo '{"medkit": {"name": "Medkit", "color": "#00ff44", "value": 50}, "ammo": {"name": "Ammo", "color": "#ffff00", "value": 15}, "credits": {"name": "Credits", "color": "#ffd700", "value": 100}, "rifle": {"name": "Rifle", "color": "#ff8800", "value": 500}, "letter": {"name": "Letter", "color": "#ffffff", "value": 200}}' > data/items.json
-          echo '{"weapon_crate": {"name": "Weapon Crate", "color": "#ff8800", "loot_pool": ["rifle", "ammo"], "loot_count": 1}, "ammo_crate": {"name": "Ammo Crate", "color": "#ffcc00", "loot_pool": ["ammo", "medkit"], "loot_count": 2}, "letter_crate": {"name": "Letter Crate", "color": "#ffffff", "loot_pool": ["letter", "credits"], "loot_count": 1}}' > data/containers.json
-          echo '{"name": "Warehouse", "world_size": {"w": 3000, "h": 2000}, "camera_zoom": 1.4, "walls": [{"x": 1500, "y": 20, "w": 3000, "h": 40}, {"x": 1500, "y": 1980, "w": 3000, "h": 40}, {"x": 20, "y": 1000, "w": 40, "h": 2000}, {"x": 2980, "y": 1000, "w": 40, "h": 2000}], "enemy_spawns": [{"x": 800, "y": 800, "type": "grunt"}], "containers": [{"x": 400, "y": 300, "type": "weapon_crate"}], "extraction_zones": [{"x": 2800, "y": 1800, "type": "normal", "name": "Main Exit"}]}' > data/maps.json
-
-          cat > scenes/MainMenu.gd << 'EOF'
-          extends Control
-          func _ready() -> void:
-              var bg := ColorRect.new()
-              bg.color = Color(0.08, 0.08, 0.12)
-              bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-              add_child(bg)
-              var vbox := VBoxContainer.new()
-              vbox.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-              vbox.offset_left = -220
-              vbox.offset_top = -220
-              vbox.offset_right = 220
-              vbox.offset_bottom = 220
-              vbox.add_theme_constant_override("separation", 24)
-              add_child(vbox)
-              var title := Label.new()
-              title.text = "METRO 2D CLONE"
-              title.add_theme_font_size_override("font_size", 48)
-              title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-              vbox.add_child(title)
-              var credits := Label.new()
-              credits.text = "Credits: %d" % GameState.credits
-              credits.add_theme_font_size_override("font_size", 24)
-              credits.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-              vbox.add_child(credits)
-              var play_btn := Button.new()
-              play_btn.text = "START RAID"
-              play_btn.add_theme_font_size_override("font_size", 32)
-              play_btn.pressed.connect(func(): SceneRouter.goto_game())
-              vbox.add_child(play_btn)
-              var quit_btn := Button.new()
-              quit_btn.text = "QUIT"
-              quit_btn.add_theme_font_size_override("font_size", 24)
-              quit_btn.pressed.connect(func(): get_tree().quit())
-              vbox.add_child(quit_btn)
-          EOF
-
-          cat > scenes/MainMenu.tscn << 'EOF'
-          [gd_scene load_steps=2 format=3]
-          [ext_resource type="Script" path="res://scenes/MainMenu.gd" id="1"]
-          [node name="MainMenu" type="Control"]
-          layout_mode = 3
-          anchors_preset = 15
-          anchor_right = 1.0
-          anchor_bottom = 1.0
-          script = ExtResource("1")
-          EOF
-
-          cat > scenes/Game.gd << 'EOF'
-          extends Node2D
-          var player: Node2D
-          func _ready() -> void:
-              GameState.start_raid()
-              for w in Config.maps_config.get("walls", []):
-                  var wall := StaticBody2D.new()
-                  wall.collision_layer = 1
-                  var sz := Vector2(w.get("w", 100), w.get("h", 100))
-                  var col := CollisionShape2D.new()
-                  var rect := RectangleShape2D.new()
-                  rect.size = sz
-                  col.shape = rect
-                  wall.add_child(col)
-                  wall.position = Vector2(w.get("x", 0), w.get("y", 0))
-                  add_child(wall)
-              var p_scene := load("res://scenes/entities/Player.tscn") as PackedScene
-              player = p_scene.instantiate()
-              player.position = Vector2(120, 120)
-              add_child(player)
-              
-              var h_scene := load("res://scenes/ui/HUD.tscn") as PackedScene
-              var hud = h_scene.instantiate()
-              add_child(hud)
-              hud.set_player(player)
-              
-              for spawn in Config.maps_config.get("enemy_spawns", []):
-                  var e_scene := load("res://scenes/entities/Enemy.tscn") as PackedScene
-                  var e = e_scene.instantiate()
-                  e.position = Vector2(spawn.get("x", 0), spawn.get("y", 0))
-                  add_child(e)
-                  e.setup(Config.enemies_config.get(spawn.get("type", "grunt"), {}))
-                  e.player = player
-          EOF
-
-          cat > scenes/Game.tscn << 'EOF'
-          [gd_scene load_steps=2 format=3]
-          [ext_resource type="Script" path="res://scenes/Game.gd" id="1"]
-          [node name="Game" type="Node2D"]
-          script = ExtResource("1")
-          EOF
-
-          cat > scenes/entities/Player.gd << 'EOF'
-          extends CharacterBody2D
-          var move_input: Vector2 = Vector2.ZERO
-          var aim_input: Vector2 = Vector2.ZERO
-          var shooting: bool = false
-          var move_speed: float = 220.0
-          var health: float = 100.0
-          var max_health: float = 100.0
-          var fire_rate: float = 0.22
-          var shoot_cooldown: float = 0.0
-          func _ready() -> void:
-              add_to_group("player")
-              collision_layer = 2
-              collision_mask = 5
-              var col := CollisionShape2D.new()
-              var shape := CircleShape2D.new()
-              shape.radius = 18.0
-              col.shape = shape
-              add_child(col)
-              var poly := Polygon2D.new()
-              poly.polygon = PackedVector2Array([Vector2(-15, -12), Vector2(20, 0), Vector2(-15, 12)])
-              poly.color = Color.BLUE
-              add_child(poly)
-              var cam := Camera2D.new()
-              cam.zoom = Vector2(1.4, 1.4)
-              add_child(cam)
-              cam.make_current()
-          func _physics_process(delta: float) -> void:
-              if shoot_cooldown > 0.0: shoot_cooldown -= delta
-              velocity = move_input * move_speed
-              move_and_slide()
-              if aim_input.length() > 0.2: rotation = aim_input.angle()
-              if shooting and shoot_cooldown <= 0.0:
-                  shoot_cooldown = fire_rate
-                  var b_scene := load("res://scenes/entities/Bullet.tscn") as PackedScene
-                  var b = b_scene.instantiate()
-                  b.direction = aim_input.normalized()
-                  b.shooter = self
-                  add_child(b)
-          func take_damage(amount: float) -> void:
-              health -= amount
-              if health <= 0.0: queue_free()
-          func add_loot(item: String) -> void: pass
-          func try_interact() -> void: pass
-          EOF
-
-          cat > scenes/entities/Player.tscn << 'EOF'
-          [gd_scene load_steps=2 format=3]
-          [ext_resource type="Script" path="res://scenes/entities/Player.gd" id="1"]
-          [node name="Player" type="CharacterBody2D"]
-          script = ExtResource("1")
-          EOF
-
-          cat > scenes/entities/Enemy.gd << 'EOF'
-          extends CharacterBody2D
-          var player: Node2D
-          var speed: float = 80.0
-          func _ready() -> void:
-              add_to_group("enemy")
-              collision_layer = 4
-              collision_mask = 3
-              var col := CollisionShape2D.new()
-              var shape := CircleShape2D.new()
-              shape.radius = 18.0
-              col.shape = shape
-              add_child(col)
-              var poly := Polygon2D.new()
-              poly.polygon = PackedVector2Array([Vector2(-15, -12), Vector2(20, 0), Vector2(-15, 12)])
-              poly.color = Color.RED
-              add_child(poly)
-          func setup(cfg: Dictionary) -> void:
-              speed = cfg.get("speed", 80.0)
-          func _physics_process(_delta: float) -> void:
-              if player and is_instance_valid(player):
-                  velocity = (player.position - position).normalized() * speed
-                  move_and_slide()
-          func take_damage(_amount: float) -> void: queue_free()
-          EOF
-
-          cat > scenes/entities/Enemy.tscn << 'EOF'
-          [gd_scene load_steps=2 format=3]
-          [ext_resource type="Script" path="res://scenes/entities/Enemy.gd" id="1"]
-          [node name="Enemy" type="CharacterBody2D"]
-          script = ExtResource("1")
-          EOF
-
-          cat > scenes/entities/Bullet.gd << 'EOF'
-          extends Area2D
-          var direction: Vector2 = Vector2.RIGHT
-          var shooter: Node2D
-          func _ready() -> void:
-              var col := CollisionShape2D.new()
-              var shape := CircleShape2D.new()
-              shape.radius = 5.0
-              col.shape = shape
-              add_child(col)
-              var poly := Polygon2D.new()
-              poly.polygon = PackedVector2Array([Vector2(-5, -5), Vector2(5, -5), Vector2(5, 5), Vector2(-5, 5)])
-              poly.color = Color.YELLOW
-              add_child(poly)
-          func _physics_process(delta: float) -> void:
-              position += direction * 700 * delta
-              rotation = direction.angle()
-          EOF
-
-          cat > scenes/entities/Bullet.tscn << 'EOF'
-          [gd_scene load_steps=2 format=3]
-          [ext_resource type="Script" path="res://scenes/entities/Bullet.gd" id="1"]
-          [node name="Bullet" type="Area2D"]
-          script = ExtResource("1")
-          EOF
-
-          cat > scenes/ui/HUD.gd << 'EOF'
-          extends Control
-          var player: Node2D
-          func _ready() -> void:
-              var move_joy = load("res://scenes/ui/Joystick.tscn").instantiate()
-              move_joy.position = Vector2(50, 400)
-              move_joy.joystick_moved.connect(func(dir): if player: player.move_input = dir)
-              add_child(move_joy)
-              var aim_joy = load("res://scenes/ui/Joystick.tscn").instantiate()
-              aim_joy.position = Vector2(930, 400)
-              aim_joy.joystick_moved.connect(func(dir): if player: player.aim_input = dir; player.shooting = dir.length() > 0.3)
-              add_child(aim_joy)
-          func set_player(p: Node2D) -> void: player = p
-          EOF
-
-          cat > scenes/ui/HUD.tscn << 'EOF'
-          [gd_scene load_steps=2 format=3]
-          [ext_resource type="Script" path="res://scenes/ui/HUD.gd" id="1"]
-          [node name="HUD" type="Control"]
-          layout_mode = 3
-          anchors_preset = 15
-          anchor_right = 1.0
-          anchor_bottom = 1.0
-          script = ExtResource("1")
-          EOF
-
-          cat > scenes/ui/Joystick.gd << 'EOF'
-          extends Control
-          signal joystick_moved(direction: Vector2)
-          var base_radius: float = 110.0
-          var handle_radius: float = 55.0
-          var active: bool = false
-          var touch_index: int = -1
-          var base_pos: Vector2
-          var handle_pos: Vector2
-          func _ready() -> void:
-              size = Vector2(300, 300)
-              base_pos = size * 0.5
-              handle_pos = base_pos
-          func _input(event: InputEvent) -> void:
-              if event is InputEventScreenTouch:
-                  var local_pos: Vector2 = event.position - global_position
-                  if event.pressed and not active and local_pos.x >= 0 and local_pos.y >= 0 and local_pos.x <= size.x and local_pos.y <= size.y:
-                      active = true
-                      touch_index = event.index
-                      base_pos = local_pos
-                      handle_pos = local_pos
-                      queue_redraw()
-                  elif not event.pressed and active and event.index == touch_index:
-                      active = false
-                      touch_index = -1
-                      handle_pos = base_pos
-                      joystick_moved.emit(Vector2.ZERO)
-                      queue_redraw()
-              elif event is InputEventScreenDrag and active and event.index == touch_index:
-                  var local_pos: Vector2 = event.position - global_position
-                  var d: Vector2 = local_pos - base_pos
-                  if d.length() > base_radius: d = d.normalized() * base_radius
-                  handle_pos = base_pos + d
-                  joystick_moved.emit(d / base_radius)
-                  queue_redraw()
-          func _draw() -> void:
-              draw_circle(base_pos, base_radius, Color(1, 1, 1, 0.18))
-              draw_circle(handle_pos, handle_radius, Color(1, 1, 1, 0.55))
-          EOF
-
-          cat > scenes/ui/Joystick.tscn << 'EOF'
-          [gd_scene load_steps=2 format=3]
-          [ext_resource type="Script" path="res://scenes/ui/Joystick.gd" id="1"]
-          [node name="Joystick" type="Control"]
-          layout_mode = 3
-          script = ExtResource("1")
-          EOF
-
+          
+          # ... (вставь сюда все cat > ... << 'EOF' из прошлого сообщения для скриптов, json и сцен) ...
+          # Чтобы не спамить, я покажу только измененный кусок ниже. 
+          # Но ВАЖНО: вставь ВЕСЬ код из прошлого сообщения, вплоть до Download Templates.
+          
+          # ВОТ СЮДА ВСТАВЬ ВСЕ ФАЙЛЫ ИЗ ПРОШЛОГО СООБЩЕНИЯ
+          
       - name: Download Godot 4.3
         run: |
           wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
@@ -414,9 +66,16 @@ jobs:
 
       - name: Fix Settings and Export
         run: |
+          # 1. ЖЕСТКО ПРИНИМАЕМ ЛИЦЕНЗИИ И СКАЧИВАЕМ SDK, чтобы Godot не висел
+          SDKMANAGER=$(find $ANDROID_HOME -name sdkmanager | head -n 1)
+          yes | $SDKMANAGER --licenses > /dev/null 2>&1 || true
+          $SDKMANAGER "platform-tools" "build-tools;34.0.0" "platforms;android-34" > /dev/null 2>&1 || true
+
+          # 2. Ключ
           mkdir -p ~/.android
           keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
+          # 3. Настройки Godot
           mkdir -p ~/.config/godot
           printf '%s\n' \
           '[gd_resource type="EditorSettings" format=3]' \
@@ -428,6 +87,7 @@ jobs:
           'export/android/debug_keystore_user = "androiddebugkey"' \
           'export/android/debug_keystore_pass = "android"' > ~/.config/godot/editor_settings-4.3.tres
 
+          # 4. Настройки экспорта (укороченные, без лишних строк)
           printf '%s\n' \
           '[preset.0]' \
           'name="android"' \
@@ -440,21 +100,11 @@ jobs:
           'include_filter=""' \
           'exclude_filter=""' \
           'export_path="build/metroclone.apk"' \
-          'encryption_include_filters=""' \
-          'encryption_exclude_filters=""' \
-          'encrypt_pck=false' \
-          'encrypt_directory=false' \
           'script_export_mode=2' \
           '[preset.0.options]' \
           'custom_template/debug=""' \
           'custom_template/release=""' \
           'gradle_build/use_gradle_build=false' \
-          'gradle_build/gradle_build_directory=""' \
-          'gradle_build/android_source_template=""' \
-          'gradle_build/compress_native_libraries=false' \
-          'gradle_build/export_format=0' \
-          'gradle_build/min_sdk=""' \
-          'gradle_build/target_sdk=""' \
           'architectures/armeabi-v7a=false' \
           'architectures/arm64-v8a=true' \
           'architectures/x86=false' \
@@ -465,36 +115,11 @@ jobs:
           'package/name="Metro Clone"' \
           'package/signed=true' \
           'package/app_category=2' \
-          'package/retain_data_on_uninstall=false' \
-          'package/exclude_from_recents=false' \
-          'package/show_in_android_tv=false' \
-          'package/show_in_app_library=true' \
-          'package/show_as_launcher_app=false' \
-          'launcher_icons/main_192x192=""' \
-          'launcher_icons/adaptive_foreground_432x432=""' \
-          'launcher_icons/adaptive_background_432x432=""' \
-          'launcher_icons/adaptive_monochrome_432x432=""' \
-          'graphics/opengl_debug=false' \
-          'xr_features/xr_mode=0' \
-          'gesture/swipe_to_dismiss=false' \
-          'screen/immersive_mode=true' \
-          'screen/support_small=true' \
-          'screen/support_normal=true' \
-          'screen/support_large=true' \
-          'screen/support_xlarge=true' \
-          'user_data_backup/allow=false' \
-          'command_line/extra_args=""' \
-          'apk_expansion/enable=false' \
-          'apk_expansion/SALT=""' \
-          'apk_expansion/public_key=""' \
-          'permissions/custom_permissions=PackedStringArray()' \
           'keystore/debug="/home/runner/.android/debug.keystore"' \
           'keystore/debug_user="androiddebugkey"' \
-          'keystore/debug_password="android"' \
-          'keystore/release=""' \
-          'keystore/release_user=""' \
-          'keystore/release_password=""' > export_presets.cfg
+          'keystore/debug_password="android"' > export_presets.cfg
 
+          # 5. Сборка
           ./godot --headless --path . --import
           ./godot --headless --path . --export-debug "android" build/metroclone.apk
 
