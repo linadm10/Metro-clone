@@ -59,10 +59,9 @@ jobs:
           cd "$P"
           echo "PROJECT_PATH=${{ github.workspace }}/$P" >> $GITHUB_ENV
           
-          # 1. Принудительно ставим версию 4.3
           sed -i 's/config\/features=PackedStringArray(".*")/config\/features=PackedStringArray("4.3", "Mobile")/' project.godot
           
-          # 2. Создаем папку autoload и пишем туда код (на случай, если архиватор ее съел)
+          # Создаем папку autoload и пишем туда код
           mkdir -p autoload
           cat > autoload/Config.gd << 'EOF'
           extends Node
@@ -147,7 +146,7 @@ jobs:
           	get_tree().change_scene_to_file("res://scenes/Game.tscn")
           EOF
 
-          # 3. Создаем идеальный export_presets.cfg (безопасным способом, чтобы не было ошибок конфигурации)
+          # Создаем export_presets.cfg с указанием путей к Keystore
           cat > export_presets.cfg << 'EOF'
           [preset.0]
           name="android"
@@ -201,6 +200,12 @@ jobs:
           apk_expansion/SALT=""
           apk_expansion/public_key=""
           permissions/custom_permissions=PackedStringArray()
+          keystore/debug="/home/runner/.android/debug.keystore"
+          keystore/debug_user="androiddebugkey"
+          keystore/debug_password="android"
+          keystore/release=""
+          keystore/release_user=""
+          keystore/release_password=""
           EOF
 
       - name: Import Project
@@ -210,7 +215,7 @@ jobs:
       - name: Export APK
         run: |
           mkdir -p ${{ github.workspace }}/build
-          ${{ github.workspace }}/godot --headless --path "$PROJECT_PATH" --export-debug "android" ${{ github.workspace }}/build/metroclone.apk
+          ${{ github.workspace }}/godot --headless --verbose --path "$PROJECT_PATH" --export-debug "android" ${{ github.workspace }}/build/metroclone.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
